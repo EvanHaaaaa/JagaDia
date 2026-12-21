@@ -163,7 +163,7 @@ class OnboardingActivity : AppCompatActivity() {
         ActivityResultContracts.RequestMultiplePermissions()
     ) {
         // Tetap lanjut ke peta, baik izin diberikan maupun ditolak
-        goToMap()
+        finishOnboarding()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -212,7 +212,7 @@ class OnboardingActivity : AppCompatActivity() {
                 page = permissionPage
                 render()
             } else {
-                goToMap()
+                finishOnboarding()
             }
         }
 
@@ -230,7 +230,7 @@ class OnboardingActivity : AppCompatActivity() {
                         ) == PackageManager.PERMISSION_GRANTED
 
             if (granted) {
-                goToMap()
+                finishOnboarding()
             } else {
                 locationPermissionLauncher.launch(
                     arrayOf(
@@ -243,7 +243,7 @@ class OnboardingActivity : AppCompatActivity() {
 
         // Tombol nanti saja
         tvLater.setOnClickListener {
-            goToMap()
+            finishOnboarding()
         }
 
         // Tombol kembali Android
@@ -367,7 +367,7 @@ class OnboardingActivity : AppCompatActivity() {
         v.layoutParams = lp
     }
 
-    private fun goToMap() {
+    private fun finishOnboarding() {
 
         // Tandai onboarding sudah selesai
         getSharedPreferences("jagadia", MODE_PRIVATE)
@@ -375,10 +375,13 @@ class OnboardingActivity : AppCompatActivity() {
             .putBoolean("onboarding_done", true)
             .apply()
 
-        // Pindah ke halaman peta
-        startActivity(
-            Intent(this, MapActivity::class.java)
-        )
+        // Belum masuk -> halaman login; sudah masuk -> peta
+        val next = if (AuthRepository.isLoggedIn(this)) {
+            MapActivity::class.java
+        } else {
+            LoginActivity::class.java
+        }
+        startActivity(Intent(this, next))
 
         finish()
     }

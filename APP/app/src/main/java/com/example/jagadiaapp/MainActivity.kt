@@ -21,9 +21,12 @@ class MainActivity : AppCompatActivity() {
         Handler(Looper.getMainLooper()).postDelayed({
             val done = getSharedPreferences("jagadia", MODE_PRIVATE)
                 .getBoolean("onboarding_done", false)
-            startActivity(
-                Intent(this, if (done) MapActivity::class.java else OnboardingActivity::class.java)
-            )
+            val next = when {
+                !done -> OnboardingActivity::class.java
+                !AuthRepository.isLoggedIn(this) -> LoginActivity::class.java
+                else -> MapActivity::class.java
+            }
+            startActivity(Intent(this, next))
             finish()
         }, 1500)
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->

@@ -10,6 +10,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.doOnLayout
 import kotlin.math.abs
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
@@ -310,12 +311,22 @@ class MapActivity : AppCompatActivity() {
 
         // Bottom nav: Peta sedang aktif. TODO: buka halaman Riwayat & Laporkan.
         findViewById<View>(R.id.navHistory).setOnClickListener { /* TODO */ }
-        findViewById<View>(R.id.navReport).setOnClickListener { /* TODO */ }
+        findViewById<View>(R.id.navReport).setOnClickListener { openReport() }
 
         setupSheetDrag()
     }
 
     private var searchJob: Job? = null
+
+    /** Buka halaman Laporkan; kirim posisi GPS terakhir supaya peta laporan langsung di lokasi pengguna. */
+    private fun openReport() {
+        val i = Intent(this, ReportActivity::class.java)
+        lastGps?.let {
+            i.putExtra(ReportActivity.EXTRA_LAT, it.latitude)
+            i.putExtra(ReportActivity.EXTRA_LNG, it.longitude)
+        }
+        startActivity(i)
+    }
 
     /** Logo & atribusi MapLibre dipindah ke bawah search bar supaya tidak ketutup bottom sheet. */
     private fun setupMapChrome(m: MapLibreMap) {
