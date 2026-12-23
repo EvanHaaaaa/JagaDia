@@ -63,7 +63,7 @@ class MapActivity : AppCompatActivity() {
     // ---------- 1. PROPERTI ----------
     private lateinit var mapView: MapView
     private var map: MapLibreMap? = null
-
+    private val localNetworkPermission = "android.permission.ACCESS_LOCAL_NETWORK"
     private lateinit var topBar: View
     private lateinit var sheet: View
     private lateinit var alertCard: View

@@ -805,6 +805,15 @@ class ReportActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         mapView.onResume()
+
+        if (!AuthRepository.isLoggedIn(this)) {
+            Toast.makeText(this, "Sesi berakhir, silakan login lagi", Toast.LENGTH_SHORT).show()
+            startActivity(
+                Intent(this, LoginActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+            )
+            finish()
+        }
     }
 
     override fun onPause() {

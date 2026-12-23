@@ -1,6 +1,9 @@
 package com.example.jagadiaapp
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
@@ -8,12 +11,16 @@ import android.widget.EditText
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class LoginActivity : AppCompatActivity() {
 
@@ -24,6 +31,18 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var etPw: EditText
     private lateinit var tvIdError: TextView
     private lateinit var tvPwError: TextView
+
+    // Android 17 (API 37) butuh izin ini untuk mengakses server di jaringan lokal
+    private val localNetworkPermission = "android.permission.ACCESS_LOCAL_NETWORK"
+    private val localNetworkLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            submit()
+        } else {
+            Toast.makeText(this, "Izin jaringan lokal diperlukan", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -111,11 +130,27 @@ class LoginActivity : AppCompatActivity() {
 
         WindowCompat.getInsetsController(window, root).hide(WindowInsetsCompat.Type.ime())
 
-        val result = AuthRepository.login(this, id, pw)
-        if (result.success) {
-            goToMap()
-        } else {
-            showError(fieldPw, tvPwError, result.message.ifEmpty { "Email/nomor telepon atau password salah" })
+        if (Build.VERSION.SDK_INT >= 37 &&
+            ContextCompat.checkSelfPermission(this, localNetworkPermission) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            localNetworkLauncher.launch(localNetworkPermission)
+            return
+        }
+
+        val button = findViewById<View>(R.id.btnLogin)
+        if (!button.isEnabled) return   // cegah kirim dua kali
+        button.isEnabled = false
+
+        lifecycleScope.launch {
+            val result = AuthRepository.login(this@LoginActivity, id, pw)
+            button.isEnabled = true
+
+            if (result.success) {
+                goToMap()
+            } else {
+                showError(fieldPw, tvPwError, result.message.ifEmpty { "Email/nomor telepon atau password salah" })
+            }
         }
     }
 

@@ -1,17 +1,25 @@
 package com.example.jagadiaapp
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.updatePadding
 import androidx.core.widget.doAfterTextChanged
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class RegisterActivity : AppCompatActivity() {
 
@@ -28,6 +36,18 @@ class RegisterActivity : AppCompatActivity() {
     private lateinit var tvEmailError: TextView
     private lateinit var tvPhoneError: TextView
     private lateinit var tvPwError: TextView
+
+    // Android 17 (API 37) butuh izin ini untuk mengakses server di jaringan lokal
+    private val localNetworkPermission = "android.permission.ACCESS_LOCAL_NETWORK"
+    private val localNetworkLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            submit()
+        } else {
+            Toast.makeText(this, "Izin jaringan lokal diperlukan", Toast.LENGTH_SHORT).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -128,16 +148,32 @@ class RegisterActivity : AppCompatActivity() {
 
         WindowCompat.getInsetsController(window, root).hide(WindowInsetsCompat.Type.ime())
 
-        val result = AuthRepository.register(this, name, email, phone, pw)
-        if (result.success) {
-            // Daftar sukses = langsung masuk. Hapus tumpukan layar (login + daftar) lalu buka peta.
-            startActivity(
-                Intent(this, MapActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            )
-            finish()
-        } else {
-            showError(fieldEmail, tvEmailError, result.message.ifEmpty { "Pendaftaran gagal, coba lagi" })
+        if (Build.VERSION.SDK_INT >= 37 &&
+            ContextCompat.checkSelfPermission(this, localNetworkPermission) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            localNetworkLauncher.launch(localNetworkPermission)
+            return
+        }
+
+        val button = findViewById<View>(R.id.btnRegister)
+        if (!button.isEnabled) return   // cegah kirim dua kali
+        button.isEnabled = false
+
+        lifecycleScope.launch {
+            val result = AuthRepository.register(this@RegisterActivity, name, email, phone, pw)
+            button.isEnabled = true
+
+            if (result.success) {
+                // Daftar sukses = langsung masuk. Hapus tumpukan layar (login + daftar) lalu buka peta.
+                startActivity(
+                    Intent(this@RegisterActivity, MapActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                )
+                finish()
+            } else {
+                showError(fieldEmail, tvEmailError, result.message.ifEmpty { "Pendaftaran gagal, coba lagi" })
+            }
         }
     }
 }

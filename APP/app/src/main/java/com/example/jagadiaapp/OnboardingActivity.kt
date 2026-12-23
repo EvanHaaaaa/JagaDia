@@ -369,20 +369,21 @@ class OnboardingActivity : AppCompatActivity() {
 
     private fun finishOnboarding() {
 
-        // Tandai onboarding sudah selesai
-        getSharedPreferences("jagadia", MODE_PRIVATE)
+        val context = this@OnboardingActivity
+
+        context.getSharedPreferences("jagadia", MODE_PRIVATE)
             .edit()
             .putBoolean("onboarding_done", true)
             .apply()
 
-        // Belum masuk -> halaman login; sudah masuk -> peta
-        val next = if (AuthRepository.isLoggedIn(this)) {
-            MapActivity::class.java
-        } else {
-            LoginActivity::class.java
-        }
-        startActivity(Intent(this, next))
+        val nextActivity: Class<out android.app.Activity> =
+            if (AuthRepository.isLoggedIn(context)) {
+                MapActivity::class.java
+            } else {
+                LoginActivity::class.java
+            }
 
+        startActivity(Intent(context, nextActivity))
         finish()
     }
 }
