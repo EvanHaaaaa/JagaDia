@@ -1,3 +1,4 @@
+
 package com.example.jagadiaapp
 
 import kotlinx.coroutines.Dispatchers
@@ -63,48 +64,82 @@ class JakartaLocationSearchService : LocationSearchEndpoint {
         )
     )
 
-    override suspend fun searchJakartaLocations(keyword: String): LocationSearchResponse =
-        withContext(Dispatchers.Default) {
-            val cleaned = keyword.trim()
-            if (cleaned.isEmpty()) {
-                return@withContext LocationSearchResponse(
-                    query = keyword,
-                    results = emptyList(),
-                    message = "Lokasi tidak ditemukan"
-                )
-            }
+    override suspend fun searchJakartaLocations(
+        keyword: String
+    ): LocationSearchResponse = withContext(Dispatchers.Default) {
 
-            // Jika pengguna secara eksplisit mengetik nama daerah di luar Jakarta, kembalikan kosong
-            val nonJakartaHints = listOf("bandung", "surabaya", "bogor", "depok", "tangerang", "bekasi kota", "yogyakarta", "bali")
-            if (nonJakartaHints.any { cleaned.contains(it, ignoreCase = true) } &&
-                !cleaned.contains("jakarta", ignoreCase = true)
-            ) {
-                return@withContext LocationSearchResponse(
-                    query = cleaned,
-                    results = emptyList(),
-                    message = "Lokasi tidak ditemukan"
-                )
-            }
+        val cleaned = keyword.trim()
 
-            val matched = jakartaPlaces.filter { item ->
-                val isInJakarta = item.address.contains("Jakarta", ignoreCase = true)
-                val matchesQuery = item.name.contains(cleaned, ignoreCase = true) ||
-                        item.address.contains(cleaned, ignoreCase = true)
-                isInJakarta && matchesQuery
-            }
-
-            if (matched.isEmpty()) {
-                LocationSearchResponse(
-                    query = cleaned,
-                    results = emptyList(),
-                    message = "Lokasi tidak ditemukan"
-                )
-            } else {
-                LocationSearchResponse(
-                    query = cleaned,
-                    results = matched,
-                    message = "OK"
-                )
-            }
+        // Jika pencarian kosong, tampilkan semua lokasi Jakarta
+        if (cleaned.isEmpty()) {
+            return@withContext LocationSearchResponse(
+                query = cleaned,
+                results = jakartaPlaces,
+                message = "OK"
+            )
         }
+
+        // Jika kurang dari 2 karakter
+        if (cleaned.length < 2) {
+            return@withContext LocationSearchResponse(
+                query = cleaned,
+                results = emptyList(),
+                message = "Ketik minimal 2 karakter"
+            )
+        }
+
+        // Jika pengguna mengetik nama daerah di luar Jakarta
+        val nonJakartaHints = listOf(
+            "bandung",
+            "surabaya",
+            "bogor",
+            "depok",
+            "tangerang",
+            "bekasi kota",
+            "yogyakarta",
+            "bali"
+        )
+
+        if (
+            nonJakartaHints.any {
+                cleaned.contains(it, ignoreCase = true)
+            } &&
+            !cleaned.contains("jakarta", ignoreCase = true)
+        ) {
+            return@withContext LocationSearchResponse(
+                query = cleaned,
+                results = emptyList(),
+                message = "Lokasi tidak ditemukan"
+            )
+        }
+
+        // Filter lokasi berdasarkan nama atau alamat
+        val matched = jakartaPlaces.filter { item ->
+
+            val isInJakarta = item.address.contains(
+                "Jakarta",
+                ignoreCase = true
+            )
+
+            val matchesQuery =
+                item.name.contains(cleaned, ignoreCase = true) ||
+                        item.address.contains(cleaned, ignoreCase = true)
+
+            isInJakarta && matchesQuery
+        }
+
+        if (matched.isEmpty()) {
+            LocationSearchResponse(
+                query = cleaned,
+                results = emptyList(),
+                message = "Lokasi tidak ditemukan"
+            )
+        } else {
+            LocationSearchResponse(
+                query = cleaned,
+                results = matched,
+                message = "OK"
+            )
+        }
+    }
 }

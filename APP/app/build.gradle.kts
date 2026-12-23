@@ -19,22 +19,35 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-
+        buildConfigField(
+            "String",
+            "LOCATION_API_BASE_URL",
+            "\"http://10.0.2.2:8000\""
+        )
         buildConfigField("String", "ORS_API_KEY", "\"${localProps.getProperty("ORS_API_KEY", "")}\"")
+//        buildConfigField("String", "LOCATION_API_BASE_URL", "\"http://10.0.2.2:8000/\"")
     }
 
     buildTypes {
+        debug {
+            buildConfigField("String", "LOCATION_API_BASE_URL", "\"http://10.0.2.2:8000\"")
+        }
         release {
+            isMinifyEnabled = false
+            buildConfigField("String", "LOCATION_API_BASE_URL", "\"http://10.0.2.2:8000\"")
             optimization {
                 enable = true
                 packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
             }
         }
+
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+
+
 
     buildFeatures { buildConfig = true }
 }

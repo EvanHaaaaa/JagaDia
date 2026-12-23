@@ -15,6 +15,7 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
@@ -53,6 +54,9 @@ import org.maplibre.geojson.Point
 import org.maplibre.geojson.LineString
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import androidx.core.widget.doAfterTextChanged
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 class MapActivity : AppCompatActivity() {
 
     // ---------- 1. PROPERTI ----------
@@ -104,6 +108,30 @@ class MapActivity : AppCompatActivity() {
                 result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) map?.style?.let { enableLocation(it) }
     }
+
+    // Android 17 (API 37) memblokir koneksi ke jaringan lokal (termasuk 10.0.2.2) tanpa izin ini
+    private var localNetworkRequestInFlight = false
+    private val localNetworkPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        localNetworkRequestInFlight = false
+        if (granted) {
+            val query = findViewById<EditText>(R.id.etSearch).text.toString().trim()
+            if (query.length >= 2) onSearchSubmitted(query)
+        } else {
+            Toast.makeText(
+                this,
+                "Izin akses jaringan lokal diperlukan untuk mencari lokasi",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun hasLocalNetworkPermission(): Boolean =
+        Build.VERSION.SDK_INT < 37 ||
+                ContextCompat.checkSelfPermission(
+                    this, Manifest.permission.ACCESS_LOCAL_NETWORK
+                ) == PackageManager.PERMISSION_GRANTED
 
     // ---------- 2. onCreate ----------
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -211,15 +239,69 @@ class MapActivity : AppCompatActivity() {
     }
 
     private fun setupUi() {
+
         findViewById<View>(R.id.btnAlertClose).setOnClickListener { alertCard.visibility = View.GONE }
 
         chipNow.setOnClickListener { setTimeMode(TimeMode.NOW) }
         chip1h.setOnClickListener { setTimeMode(TimeMode.PLUS_1H) }
         chipTonight.setOnClickListener { setTimeMode(TimeMode.TONIGHT) }
 
-        findViewById<EditText>(R.id.etSearch).setOnEditorActionListener { v, _, _ ->
-            onSearchSubmitted(v.text.toString())
-            false
+        val etSearch = findViewById<EditText>(R.id.etSearch)
+
+// Pencarian otomatis dengan debounce 350ms
+        etSearch.doAfterTextChanged { editable ->
+
+            val query = editable?.toString()?.trim().orEmpty()
+
+            searchJob?.cancel()
+
+            // Jika kosong, tampilkan semua lokasi
+            if (query.isEmpty()) {
+                searchJob = lifecycleScope.launch {
+                    onSearchSubmitted("")
+                }
+                return@doAfterTextChanged
+            }
+
+            // Minimal 2 karakter untuk pencarian
+            if (query.length < 2) {
+                searchDropdownList.removeAllViews()
+                searchDropdownCard.visibility = View.GONE
+                return@doAfterTextChanged
+            }
+
+            searchJob = lifecycleScope.launch {
+                delay(350)
+                onSearchSubmitted(query)
+            }
+        }
+
+// Ketika search bar disentuh,
+// tampilkan seluruh daftar lokasi
+        etSearch.setOnFocusChangeListener { _, hasFocus ->
+
+            if (hasFocus && etSearch.text.isNullOrBlank()) {
+
+                searchJob?.cancel()
+
+                searchJob = lifecycleScope.launch {
+                    onSearchSubmitted("")
+                }
+            }
+        }
+
+// Tetap mendukung tombol Search pada keyboard
+        etSearch.setOnEditorActionListener { v, _, _ ->
+
+            val query = v.text.toString().trim()
+
+            searchJob?.cancel()
+
+            if (query.isNotEmpty()) {
+                onSearchSubmitted(query)
+            }
+
+            true
         }
 
         findViewById<View>(R.id.btnMyLocation).setOnClickListener { centerOnMyLocation() }
@@ -232,6 +314,8 @@ class MapActivity : AppCompatActivity() {
 
         setupSheetDrag()
     }
+
+    private var searchJob: Job? = null
 
     /** Logo & atribusi MapLibre dipindah ke bawah search bar supaya tidak ketutup bottom sheet. */
     private fun setupMapChrome(m: MapLibreMap) {
@@ -391,26 +475,51 @@ class MapActivity : AppCompatActivity() {
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     // ---------- 4. FUNGSI PETA ----------
+
     private fun onSearchSubmitted(query: String) {
-        // TODO: geocoding `query`, lalu panggil onDestinationPicked(latLng)
+
+        if (query.isNotBlank() && !hasLocalNetworkPermission()) {
+            if (!localNetworkRequestInFlight) {
+                localNetworkRequestInFlight = true
+                localNetworkPermissionLauncher.launch(
+                    Manifest.permission.ACCESS_LOCAL_NETWORK
+                )
+            }
+            return
+        }
+
         lifecycleScope.launch {
             val response = locationSearchEndpoint.searchJakartaLocations(query)
+
             searchDropdownList.removeAllViews()
 
             if (response.results.isEmpty()) {
                 searchDropdownCard.visibility = View.GONE
-                Toast.makeText(this@MapActivity, response.message, Toast.LENGTH_SHORT).show()
+
+                if (query.isNotBlank()) {
+                    Toast.makeText(
+                        this@MapActivity,
+                        response.message,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
                 return@launch
             }
 
             response.results.forEach { item ->
+
                 val row = LinearLayout(this@MapActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(14), dp(10), dp(14), dp(10))
                     isClickable = true
                     isFocusable = true
+
                     val outValue = android.util.TypedValue()
-                    this.context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+                    context.theme.resolveAttribute(
+                        android.R.attr.selectableItemBackground,
+                        outValue,
+                        true
+                    )
                     setBackgroundResource(outValue.resourceId)
                 }
 
@@ -421,20 +530,29 @@ class MapActivity : AppCompatActivity() {
                     setTypeface(typeface, android.graphics.Typeface.BOLD)
                 }
 
-                val tvAddressAndCoord = TextView(this@MapActivity).apply {
-                    text = "${item.address}\n(${item.coordinate.latitude}, ${item.coordinate.longitude})"
+                val tvAddress = TextView(this@MapActivity).apply {
+                    text = item.address
                     setTextColor(Color.parseColor("#4B5563"))
                     textSize = 12f
                 }
 
                 row.addView(tvName)
-                row.addView(tvAddressAndCoord)
+                row.addView(tvAddress)
 
                 row.setOnClickListener {
                     val latLng = item.coordinate.toLatLng()
-                    findViewById<EditText>(R.id.etSearch).setText(item.name)
+
+                    findViewById<EditText>(R.id.etSearch)
+                        .setText(item.name)
+
                     searchDropdownCard.visibility = View.GONE
-                    map?.animateCamera(CameraUpdateFactory.newLatLngZoom(latLng, 16.0), 600)
+
+                    map?.animateCamera(
+                        CameraUpdateFactory.newLatLngZoom(latLng, 16.0),
+                        600
+                    )
+
+                    // Tampilkan marker tujuan
                     onDestinationPicked(latLng)
                 }
 
@@ -445,8 +563,24 @@ class MapActivity : AppCompatActivity() {
         }
     }
 
+
     private fun onDestinationPicked(latLng: LatLng) {
-        // TODO: minta rute ke latLng, lalu panggil showRoute(geoJson)
+
+        // Membuat titik koordinat tujuan
+        val destination = Feature.fromGeometry(
+            Point.fromLngLat(
+                latLng.longitude,
+                latLng.latitude
+            )
+        )
+
+        // Menampilkan marker pada peta
+        map?.style
+            ?.getSourceAs<GeoJsonSource>("dest-src")
+            ?.setGeoJson(destination)
+
+        // TODO:
+        // Tambahkan permintaan rute ke lokasi tujuan
     }
 
     private fun riskColorExpression(key: String): Expression =
@@ -692,7 +826,7 @@ class MapActivity : AppCompatActivity() {
     }
 
     // Backend: Untuk search point
-    private val locationSearchEndpoint: LocationSearchEndpoint = JakartaLocationSearchService()
+    private val locationSearchEndpoint: LocationSearchEndpoint = RemoteJakartaLocationSearchService()
 
     // Daftar Hasil Search
     private lateinit var searchDropdownCard: View
