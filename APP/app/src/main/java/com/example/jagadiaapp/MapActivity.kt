@@ -63,7 +63,7 @@ class MapActivity : AppCompatActivity() {
     // ---------- 1. PROPERTI ----------
     private lateinit var mapView: MapView
     private var map: MapLibreMap? = null
-
+    private val localNetworkPermission = "android.permission.ACCESS_LOCAL_NETWORK"
     private lateinit var topBar: View
     private lateinit var sheet: View
     private lateinit var alertCard: View
@@ -128,12 +128,10 @@ class MapActivity : AppCompatActivity() {
         }
     }
 
-    private val localNetworkPermission = "android.permission.ACCESS_LOCAL_NETWORK"
-
     private fun hasLocalNetworkPermission(): Boolean =
         Build.VERSION.SDK_INT < 37 ||
                 ContextCompat.checkSelfPermission(
-                    this, localNetworkPermission
+                    this, Manifest.permission.ACCESS_LOCAL_NETWORK
                 ) == PackageManager.PERMISSION_GRANTED
 
     // ---------- 2. onCreate ----------
@@ -495,7 +493,7 @@ class MapActivity : AppCompatActivity() {
             if (!localNetworkRequestInFlight) {
                 localNetworkRequestInFlight = true
                 localNetworkPermissionLauncher.launch(
-                    localNetworkPermission
+                    Manifest.permission.ACCESS_LOCAL_NETWORK
                 )
             }
             return
@@ -557,7 +555,6 @@ class MapActivity : AppCompatActivity() {
 
                     findViewById<EditText>(R.id.etSearch)
                         .setText(item.name)
-                    searchJob?.cancel()   // drop down tidak muncul lagi, jadi tidak tersimpan dobel
 
                     searchDropdownCard.visibility = View.GONE
 
@@ -568,9 +565,6 @@ class MapActivity : AppCompatActivity() {
 
                     // Tampilkan marker tujuan
                     onDestinationPicked(latLng)
-
-                    // Simpan riwayat ke database
-                    saveHistory(item)
                 }
 
                 searchDropdownList.addView(row)
@@ -580,20 +574,6 @@ class MapActivity : AppCompatActivity() {
         }
     }
 
-
-    /** Simpan titik awal (posisi sekarang) dan tujuan; waktu dicatat oleh server. */
-    private fun saveHistory(item: LocationResult) {
-        val origin = lastGps
-        if (origin == null) {
-            Toast.makeText(this, "Riwayat belum disimpan: lokasi belum ditemukan", Toast.LENGTH_SHORT).show()
-            return
-        }
-        lifecycleScope.launch {
-            if (!TripHistory.save(origin, item)) {
-                Toast.makeText(this@MapActivity, "Gagal menyimpan riwayat", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
 
     private fun onDestinationPicked(latLng: LatLng) {
 
@@ -842,20 +822,7 @@ class MapActivity : AppCompatActivity() {
         mapView.onStart()
         if (map?.locationComponent?.isLocationComponentActivated == true) startGpsUpdates()
     }
-    override fun onResume() {
-        super.onResume()
-        mapView.onResume()
-
-        // Sesi 1 hari habis -> kembali ke halaman Login
-        if (!AuthRepository.isLoggedIn(this)) {
-            Toast.makeText(this, "Sesi berakhir, silakan login lagi", Toast.LENGTH_SHORT).show()
-            startActivity(
-                Intent(this, LoginActivity::class.java)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-            )
-            finish()
-        }
-    }
+    override fun onResume() { super.onResume(); mapView.onResume() }
     override fun onPause() { super.onPause(); mapView.onPause() }
     override fun onStop() {
         super.onStop()

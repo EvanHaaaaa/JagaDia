@@ -9,7 +9,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from psycopg.rows import dict_row
 from psycopg_pool import AsyncConnectionPool
 from auth import router as auth_router
-from history import router as history_router
 
 load_dotenv()
 
@@ -59,7 +58,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="JagaDia Location Search", version="1.0.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET"], allow_headers=["*"])
 app.include_router(auth_router)
-app.include_router(history_router)
 
 def normalize(text: str) -> str:
     text = re.sub(r"[^\w ]+|_", " ", text.lower())

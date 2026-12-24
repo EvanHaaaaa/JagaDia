@@ -2,7 +2,6 @@
 package com.example.jagadiaapp
 
 import android.Manifest
-import android.content.Intent
 import android.annotation.SuppressLint
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
