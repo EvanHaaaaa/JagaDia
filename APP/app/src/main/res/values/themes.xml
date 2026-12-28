@@ -1,7 +1,7 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
+    <!--  Base application theme.  -->
     <style name="Base.Theme.JagaDiaApp" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your light theme here. -->
+        <!--  Customize your light theme here.  -->
         <item name="colorPrimary">@color/teal_primary</item>
         <item name="colorOnPrimary">@color/teal_on_primary</item>
         <item name="colorPrimaryVariant">@color/teal_primary_variant</item>
@@ -9,6 +9,13 @@
         <item name="colorSurface">@color/teal_surface</item>
         <item name="colorOnSurface">@color/white</item>
     </style>
-
-    <style name="Theme.JagaDiaApp" parent="Base.Theme.JagaDiaApp" />
+    <style name="Theme.JagaDiaApp" parent="Base.Theme.JagaDiaApp"/>
+    <!--  Tema transparan untuk popup Pilih Rute di atas peta utama.  -->
+    <style name="Theme.JagaDiaApp.RouteDialog" parent="Theme.JagaDiaApp">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowActionModeOverlay">true</item>
+        <item name="android:windowIsFloating">false</item>
+    </style>
 </resources>

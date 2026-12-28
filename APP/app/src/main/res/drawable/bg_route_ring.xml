@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Warna garis di-set dari RouteSelectActivity sesuai level rute -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="oval">
+    <solid android:color="#FBFCFC" />
+    <stroke android:width="2dp" android:color="#2E9E6B" />
+</shape>
