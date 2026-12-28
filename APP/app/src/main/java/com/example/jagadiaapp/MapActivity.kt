@@ -110,6 +110,15 @@ class MapActivity : AppCompatActivity() {
         if (granted) map?.style?.let { enableLocation(it) }
     }
 
+    // Halaman Pilih Rute mengirim balik rute yang dipilih (GeoJSON) -> tampilkan di peta
+    private val routeSelectLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            result.data?.getStringExtra(RouteSelectActivity.RESULT_ROUTE_GEOJSON)?.let { showRoute(it) }
+        }
+    }
+
     // Android 17 (API 37) memblokir koneksi ke jaringan lokal (termasuk 10.0.2.2) tanpa izin ini
     private var localNetworkRequestInFlight = false
     private val localNetworkPermissionLauncher = registerForActivityResult(
@@ -565,6 +574,9 @@ class MapActivity : AppCompatActivity() {
 
                     // Tampilkan marker tujuan
                     onDestinationPicked(latLng)
+
+                    // Lanjut ke halaman Pilih Rute
+                    openRouteSelect(item.name, latLng)
                 }
 
                 searchDropdownList.addView(row)
@@ -574,6 +586,19 @@ class MapActivity : AppCompatActivity() {
         }
     }
 
+    /** Buka halaman Pilih Rute dari posisi pengguna (GPS terakhir) ke tujuan. */
+    private fun openRouteSelect(name: String, dest: LatLng) {
+        val i = Intent(this, RouteSelectActivity::class.java)
+            .putExtra(RouteSelectActivity.EXTRA_DEST_NAME, name)
+            .putExtra(RouteSelectActivity.EXTRA_DEST_LAT, dest.latitude)
+            .putExtra(RouteSelectActivity.EXTRA_DEST_LNG, dest.longitude)
+            .putExtra(RouteSelectActivity.EXTRA_RISK_KEY, timeMode.key)
+        lastGps?.let {
+            i.putExtra(RouteSelectActivity.EXTRA_ORIGIN_LAT, it.latitude)
+            i.putExtra(RouteSelectActivity.EXTRA_ORIGIN_LNG, it.longitude)
+        }
+        routeSelectLauncher.launch(i)
+    }
 
     private fun onDestinationPicked(latLng: LatLng) {
 
