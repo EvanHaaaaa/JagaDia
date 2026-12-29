@@ -19,6 +19,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import com.example.jagadiaapp.BuildConfig
 
 enum class RouteLevel(val label: String, val color: String, val tint: String, val description: String) {
     SAFE("Teraman", "#2E9E6B", "#D7F0E3", "Menghindari area rawan"),
@@ -86,7 +87,8 @@ private class RawRoute(
  * penilaian risiko ke backend FastAPI (mis. GET /api/v1/routes), lalu aplikasi hanya membaca hasilnya.
  */
 object RouteRepository {
-    private const val ORS_BASE_URL = "https://api.openrouteservice.org"
+    private const val ORS_BASE_URL =
+        "https://api.heigit.org/openrouteservice"
     private const val PROFILE = "foot-walking"   // coba "cycling-regular" kalau foot-walking lambat
     private const val SENSITIVITY = 3.0          // dummy: seberapa kuat paparan zona menurunkan skor
 
@@ -95,7 +97,7 @@ object RouteRepository {
      *         berbeda untuk tiap moda. Cocok untuk demo tampilan.
      * false = pakai rute asli dari ORS (butuh ORS_API_KEY). Kalau ORS gagal, tetap jatuh ke rute contoh.
      */
-    const val USE_SAMPLE_ROUTES = true
+    const val USE_SAMPLE_ROUTES = false
 
     suspend fun findRoutes(
         ctx: Context, origin: LatLng, dest: LatLng, riskKey: String,
@@ -134,7 +136,11 @@ object RouteRepository {
 
         if (raws.isEmpty()) {
             // ORS tidak bisa dipakai: tampilkan rute contoh supaya halaman tetap terisi
-            return RouteSearchResult(sampleOptions(origin, dest, modeKey), usedFallback = true, note = note)
+            return RouteSearchResult(
+                routes = emptyList(),
+                usedFallback = true,
+                note = note ?: "Rute tidak ditemukan"
+            )
         }
 
         // Gabungkan rute yang praktis sama
@@ -209,7 +215,16 @@ object RouteRepository {
     }.getOrDefault(emptyList())
 
     // ---------- OpenRouteService ----------
-    private fun requestOrs(origin: LatLng, dest: LatLng, avoid: List<RiskZone>?, profile: String): RawRoute {
+    private fun requestOrs(origin: LatLng,
+                           dest: LatLng,
+                           avoid: List<RiskZone>?,
+                           profile: String
+    ): RawRoute {
+        val orsApiKey = BuildConfig.ORS_API_KEY.trim()
+
+        if (orsApiKey.isBlank()) {
+            throw IOException("ORS_API_KEY belum dikonfigurasi")
+        }
         val body = JSONObject().put(
             "coordinates",
             JSONArray()
@@ -220,10 +235,12 @@ object RouteRepository {
             body.put("options", JSONObject().put("avoid_polygons", avoidPolygons(avoid)))
         }
 
-        val c = URL("$ORS_BASE_URL/v2/directions/$profile/geojson").openConnection() as HttpURLConnection
+        val url = URL("$ORS_BASE_URL/v2/directions/$profile/geojson")
+
+        val c = url.openConnection() as HttpURLConnection
         try {
             c.requestMethod = "POST"
-            c.setRequestProperty("Authorization", BuildConfig.ORS_API_KEY)
+            c.setRequestProperty("Authorization", orsApiKey)
             c.setRequestProperty("Content-Type", "application/json")
             c.connectTimeout = 10_000
             c.readTimeout = 15_000

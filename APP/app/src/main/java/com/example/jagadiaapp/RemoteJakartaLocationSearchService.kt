@@ -9,6 +9,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import com.example.jagadiaapp.BuildConfig
 
 /**
  * Implementasi LocationSearchEndpoint yang memanggil backend JagaDia (FastAPI + PostgreSQL).

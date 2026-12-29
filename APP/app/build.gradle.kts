@@ -6,6 +6,9 @@ plugins {
 
 android {
     val localProps = Properties().apply { rootProject.file("local.properties").inputStream().use { load(it) } }
+    val orsApiKey = localProps.getProperty("ORS_API_KEY", "").trim()
+
+    println("ORS_API_KEY loaded: ${orsApiKey.isNotBlank()}")
     namespace = "com.example.jagadiaapp"
     compileSdk {
         version = release(37)
@@ -24,23 +27,40 @@ android {
             "LOCATION_API_BASE_URL",
             "\"http://10.0.2.2:8000\""
         )
-        buildConfigField("String", "ORS_API_KEY", "\"${localProps.getProperty("ORS_API_KEY", "")}\"")
-//        buildConfigField("String", "LOCATION_API_BASE_URL", "\"http://10.0.2.2:8000/\"")
+        buildConfigField(
+            "String",
+            "ORS_API_KEY",
+            "\"$orsApiKey\""
+        )
     }
 
     buildTypes {
         debug {
-            buildConfigField("String", "LOCATION_API_BASE_URL", "\"http://10.0.2.2:8000\"")
-        }
-        release {
-            isMinifyEnabled = false
-            buildConfigField("String", "LOCATION_API_BASE_URL", "\"http://10.0.2.2:8000\"")
-            optimization {
-                enable = true
-                packageScope = setOf("androidx.**", "kotlin.**", "kotlinx.**")
-            }
+            buildConfigField(
+                "String",
+                "LOCATION_API_BASE_URL",
+                "\"http://10.0.2.2:8000\""
+            )
         }
 
+        release {
+            isMinifyEnabled = false
+
+            buildConfigField(
+                "String",
+                "LOCATION_API_BASE_URL",
+                "\"http://10.0.2.2:8000\""
+            )
+
+            optimization {
+                enable = true
+                packageScope = setOf(
+                    "androidx.**",
+                    "kotlin.**",
+                    "kotlinx.**"
+                )
+            }
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
