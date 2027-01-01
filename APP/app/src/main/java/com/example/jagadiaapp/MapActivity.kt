@@ -1,6 +1,8 @@
 package com.example.jagadiaapp
 
 import android.Manifest
+import android.util.Log
+import kotlinx.coroutines.launch
 import android.animation.ValueAnimator
 import android.view.MotionEvent
 import android.view.VelocityTracker
@@ -27,6 +29,7 @@ import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -183,12 +186,8 @@ class MapActivity : AppCompatActivity() {
                     if (pts.size >= 2) setRoute(pts, follow = true)
                 }
 
-                // Data dummy zona: assets/risk_zones.json
-                runCatching {
-                    zonesJson = assets.open("risk_zones.json").bufferedReader().use { it.readText() }
-                    style.getSourceAs<GeoJsonSource>("risk-src")?.setGeoJson(zonesJson)
-                }
-                setTimeMode(timeMode)
+                // Ambil zona risiko dari ML API
+                loadRiskZonesFromApi(style)
 
                 // Izin lokasi
                 val hasFine = ContextCompat.checkSelfPermission(
@@ -599,6 +598,54 @@ class MapActivity : AppCompatActivity() {
         }
         routeSelectLauncher.launch(i)
     }
+    private fun loadRiskZonesFromApi(style: Style) {
+        lifecycleScope.launch {
+            try {
+                val geoJson = riskZonesService.fetchRiskZones()
+
+                zonesJson = geoJson
+
+                style.getSourceAs<GeoJsonSource>("risk-src")
+                    ?.setGeoJson(geoJson)
+
+                setTimeMode(timeMode)
+
+                Log.d(
+                    "JAGADIA_ML",
+                    "Zona risiko ML berhasil ditampilkan di peta"
+                )
+
+            } catch (e: Exception) {
+                Log.e(
+                    "JAGADIA_ML",
+                    "Gagal mengambil zona risiko dari API ML",
+                    e
+                )
+
+                runCatching {
+                    zonesJson = assets.open("risk_zones.json")
+                        .bufferedReader()
+                        .use { it.readText() }
+
+                    style.getSourceAs<GeoJsonSource>("risk-src")
+                        ?.setGeoJson(zonesJson)
+
+                    setTimeMode(timeMode)
+
+                    Log.d(
+                        "JAGADIA_ML",
+                        "Menggunakan fallback risk_zones.json"
+                    )
+                }.onFailure { fallbackError ->
+                    Log.e(
+                        "JAGADIA_ML",
+                        "Data fallback juga gagal dimuat",
+                        fallbackError
+                    )
+                }
+            }
+        }
+    }
 
     private fun onDestinationPicked(latLng: LatLng) {
 
@@ -620,12 +667,19 @@ class MapActivity : AppCompatActivity() {
     }
 
     private fun riskColorExpression(key: String): Expression =
-        Expression.interpolate(
-            Expression.linear(), Expression.get(key),
-            Expression.stop(0.0, Expression.color(Color.parseColor("#2E9E6B"))),
-            Expression.stop(0.5, Expression.color(Color.parseColor("#F5A623"))),
-            Expression.stop(1.0, Expression.color(Color.parseColor("#E04B4B")))
+        Expression.step(
+            Expression.toNumber(Expression.get(key)),
+            Expression.color(Color.parseColor("#2E9E6B")), // Aman: < 0.4
+            Expression.stop(
+                0.4,
+                Expression.color(Color.parseColor("#F5A623")) // Waspada: >= 0.4
+            ),
+            Expression.stop(
+                0.7,
+                Expression.color(Color.parseColor("#E04B4B")) // Rawan: >= 0.7
+            )
         )
+
 
     /**
      * Zona = blob lembut (CircleLayer + blur), bukan poligon kotak.
@@ -862,7 +916,11 @@ class MapActivity : AppCompatActivity() {
     }
 
     // Backend: Untuk search point
-    private val locationSearchEndpoint: LocationSearchEndpoint = RemoteJakartaLocationSearchService()
+    private val locationSearchEndpoint: LocationSearchEndpoint =
+        RemoteJakartaLocationSearchService()
+
+    // Backend: Untuk ML risk zones
+    private val riskZonesService = RemoteRiskZonesService()
 
     // Daftar Hasil Search
     private lateinit var searchDropdownCard: View
