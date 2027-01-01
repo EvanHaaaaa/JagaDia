@@ -33,11 +33,23 @@ enum class RouteLevel(val label: String, val color: String, val tint: String, va
             score >= 55 -> CAUTION
             else -> RISKY
         }
+        fun fromBackend(value: String): RouteLevel =
+            when (value.lowercase()) {
+                "caution" -> CAUTION
+                "risky" -> RISKY
+                else -> SAFE
+            }
     }
 }
 
 /** Satu langkah/belokan pada rute. type = kode ORS (0 kiri, 1 kanan, 2/3 tajam, 4/5 serong, 6 lurus, 7/8 bundaran, 9 putar balik, 10 tiba, 11 mulai, 12/13 tetap kiri/kanan). */
 data class RouteStep(val pointIndex: Int, val type: Int, val name: String)
+
+data class RouteRiskSegment(
+    val points: List<LatLng>,
+    val risk: Double,
+    val level: RouteLevel
+)
 
 data class RouteOption(
     val level: RouteLevel,
@@ -45,11 +57,13 @@ data class RouteOption(
     val distanceMeters: Double,
     val durationSeconds: Double,
     val safetyScore: Int,
-    val deltaMinutes: Int,      // selisih waktu dibanding rute tercepat
+    val deltaMinutes: Int,
     val isFastest: Boolean,
-    val steps: List<RouteStep> = emptyList()
-) {
-    val minutes: Int get() = max(1, (durationSeconds / 60.0).roundToInt())
+    val steps: List<RouteStep> = emptyList(),
+    val riskSegments: List<RouteRiskSegment> = emptyList()
+){
+    val minutes: Int
+        get() = max(1, (durationSeconds / 60.0).roundToInt())
 }
 
 data class RouteSearchResult(
@@ -71,6 +85,12 @@ private class RawRoute(
     val distance: Double,
     val duration: Double,
     val steps: List<RouteStep> = emptyList()
+)
+
+private data class BackendRouteAssessment(
+    val safetyScore: Int,
+    val level: RouteLevel,
+    val segments: List<RouteRiskSegment>
 )
 
 /**
@@ -165,6 +185,137 @@ object RouteRepository {
         }.sortedWith(compareByDescending<RouteOption> { it.safetyScore }.thenBy { it.durationSeconds })
 
         return RouteSearchResult(options, false, note)
+    }
+    // ---------- Penilaian risiko melalui Backend ----------
+    private suspend fun requestBackendRouteRisk(
+        routes: List<RawRoute>,
+        riskKey: String
+    ): Map<String, BackendRouteAssessment> = withContext(Dispatchers.IO) {
+
+        val requestRoutes = JSONArray()
+
+        routes.forEachIndexed { index, route ->
+            val coordinates = JSONArray()
+
+            route.points.forEach { point ->
+                coordinates.put(
+                    JSONArray().put(point.longitude).put(point.latitude)
+                )
+            }
+
+            requestRoutes.put(
+                JSONObject()
+                    .put("route_id", "route_${index + 1}")
+                    .put("coordinates", coordinates)
+            )
+        }
+
+        val body = JSONObject()
+            .put("risk_key", riskKey)
+            .put("routes", requestRoutes)
+
+        val url = URL(
+            "${BuildConfig.LOCATION_API_BASE_URL}/api/v1/ml/route-risk"
+        )
+
+        val connection = url.openConnection() as HttpURLConnection
+
+        try {
+            connection.requestMethod = "POST"
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Accept", "application/json")
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 30_000
+            connection.doOutput = true
+
+            connection.outputStream.use { output ->
+                output.write(body.toString().toByteArray(Charsets.UTF_8))
+            }
+
+            if (connection.responseCode !in 200..299) {
+                throw IOException(
+                    "Backend route-risk error: HTTP ${connection.responseCode}"
+                )
+            }
+
+            val response = JSONObject(
+                connection.inputStream.bufferedReader().use { it.readText() }
+            )
+
+            if (!response.optBoolean("success", false)) {
+                throw IOException("Backend gagal menghitung risiko rute")
+            }
+
+            val result = mutableMapOf<String, BackendRouteAssessment>()
+            val responseRoutes = response.getJSONArray("routes")
+
+            for (i in 0 until responseRoutes.length()) {
+                val routeJson = responseRoutes.getJSONObject(i)
+                val routeId = routeJson.getString("route_id")
+
+                val safetyScore = routeJson
+                    .optDouble("safety_score", 0.0)
+                    .roundToInt()
+                    .coerceIn(0, 100)
+
+                val level = RouteLevel.fromBackend(
+                    routeJson.optString("risk_level", "safe")
+                )
+
+                val segments = mutableListOf<RouteRiskSegment>()
+                val segmentCollection = routeJson.optJSONObject("segments")
+                val features = segmentCollection?.optJSONArray("features")
+
+                if (features != null) {
+                    for (j in 0 until features.length()) {
+                        val feature = features.getJSONObject(j)
+                        val properties = feature.optJSONObject("properties")
+                            ?: continue
+                        val geometry = feature.optJSONObject("geometry")
+                            ?: continue
+
+                        if (geometry.optString("type") != "LineString") continue
+
+                        val coordinates = geometry.optJSONArray("coordinates")
+                            ?: continue
+
+                        val points = (0 until coordinates.length()).mapNotNull { k ->
+                            val coordinate = coordinates.optJSONArray(k)
+                                ?: return@mapNotNull null
+
+                            if (coordinate.length() < 2) {
+                                return@mapNotNull null
+                            }
+
+                            LatLng(
+                                coordinate.getDouble(1),
+                                coordinate.getDouble(0)
+                            )
+                        }
+
+                        if (points.size < 2) continue
+
+                        segments += RouteRiskSegment(
+                            points = points,
+                            risk = properties.optDouble("risk", 0.0),
+                            level = RouteLevel.fromBackend(
+                                properties.optString("level", "safe")
+                            )
+                        )
+                    }
+                }
+
+                result[routeId] = BackendRouteAssessment(
+                    safetyScore = safetyScore,
+                    level = level,
+                    segments = segments
+                )
+            }
+
+            result
+        } finally {
+            connection.disconnect()
+        }
     }
 
     // ---------- Skor keamanan ----------

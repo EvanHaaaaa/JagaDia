@@ -690,27 +690,48 @@ class MapActivity : AppCompatActivity() {
     private fun addRiskLayer(style: Style) {
         style.addSource(GeoJsonSource("risk-src"))
 
-        // meter -> piksel. Tile MapLibre 512px, lintang Jakarta (~-6.2):
-        //   zoom 10 = ~76 m/px, zoom 20 = ~0.074 m/px
         val radiusMeters = Expression.toNumber(
-            Expression.coalesce(Expression.get("radius"), Expression.literal(100))
+            Expression.coalesce(
+                Expression.get("radius"),
+                Expression.literal(100)
+            )
         )
+
         val radiusPx = Expression.interpolate(
-            Expression.exponential(2), Expression.zoom(),
-            Expression.stop(10, Expression.product(radiusMeters, Expression.literal(1.0 / 76.0))),
-            Expression.stop(20, Expression.product(radiusMeters, Expression.literal(13.48)))
+            Expression.exponential(2),
+            Expression.zoom(),
+            Expression.stop(
+                10,
+                Expression.product(
+                    radiusMeters,
+                    Expression.literal(1.0 / 76.0)
+                )
+            ),
+            Expression.stop(
+                20,
+                Expression.product(
+                    radiusMeters,
+                    Expression.literal(13.48)
+                )
+            )
         )
 
         val layer = CircleLayer("risk-zone", "risk-src").withProperties(
             PropertyFactory.circleColor(riskColorExpression(timeMode.key)),
             PropertyFactory.circleRadius(radiusPx),
-            PropertyFactory.circleBlur(1.0f),       // 1.0 = pinggiran paling halus
+            PropertyFactory.circleBlur(1.0f),
             PropertyFactory.circleOpacity(0.55f)
         )
 
-        // Taruh di bawah label jalan supaya nama jalan tetap terbaca
-        val firstSymbol = style.layers.firstOrNull { it is SymbolLayer }?.id
-        if (firstSymbol != null) style.addLayerBelow(layer, firstSymbol) else style.addLayer(layer)
+        val firstSymbol = style.layers
+            .firstOrNull { it is SymbolLayer }
+            ?.id
+
+        if (firstSymbol != null) {
+            style.addLayerBelow(layer, firstSymbol)
+        } else {
+            style.addLayer(layer)
+        }
     }
 
     private fun addRouteLayer(style: Style) {

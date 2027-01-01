@@ -1,8 +1,11 @@
 package com.example.jagadiaapp
 
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
+import org.maplibre.android.style.layers.SymbolLayer
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.SpannableString
@@ -55,7 +58,24 @@ import java.util.Locale
  * Hasil: rute terpilih dikirim balik ke MapActivity sebagai GeoJSON (RESULT_ROUTE_GEOJSON).
  */
 class RouteSelectActivity : AppCompatActivity() {
+    private val riskZonesService = RemoteRiskZonesService()
+    private fun riskSegmentFeatures(r: RouteOption): List<Feature> {
+        if (r.riskSegments.isEmpty()) {
+            return listOf(lineFeature(r))
+        }
 
+        return r.riskSegments.map { segment ->
+            Feature.fromGeometry(
+                LineString.fromLngLats(
+                    segment.points.map {
+                        Point.fromLngLat(it.longitude, it.latitude)
+                    }
+                )
+            ).also {
+                it.addStringProperty("color", segment.level.color)
+            }
+        }
+    }
     companion object {
         const val EXTRA_DEST_NAME = "dest_name"
         const val EXTRA_DEST_LAT = "dest_lat"
@@ -149,6 +169,8 @@ class RouteSelectActivity : AppCompatActivity() {
                 addMapLayers(style)
                 styleReady = true
                 renderMap()
+
+                loadRiskZones(style)
             }
         }
 
@@ -332,6 +354,7 @@ class RouteSelectActivity : AppCompatActivity() {
         style.addSource(GeoJsonSource("route-selected-src"))
         style.addSource(GeoJsonSource("origin-src"))
         style.addSource(GeoJsonSource("dest-src"))
+        addRiskLayer(style)
 
         // Rute yang tidak dipilih: tipis & agak pudar. Rute terpilih: tebal, digambar paling atas.
         style.addLayer(
@@ -367,6 +390,117 @@ class RouteSelectActivity : AppCompatActivity() {
                 PropertyFactory.circleStrokeColor("#FFFFFF")
             )
         )
+    }
+
+    private fun addRiskLayer(style: Style) {
+        // Source khusus untuk data zona risiko
+        style.addSource(GeoJsonSource("risk-src"))
+
+        val radiusMeters = Expression.toNumber(
+            Expression.coalesce(
+                Expression.get("radius"),
+                Expression.literal(100)
+            )
+        )
+
+        val radiusPx = Expression.interpolate(
+            Expression.exponential(2),
+            Expression.zoom(),
+            Expression.stop(
+                10,
+                Expression.product(
+                    radiusMeters,
+                    Expression.literal(1.0 / 76.0)
+                )
+            ),
+            Expression.stop(
+                20,
+                Expression.product(
+                    radiusMeters,
+                    Expression.literal(13.48)
+                )
+            )
+        )
+
+        val riskLayer = CircleLayer("risk-zone", "risk-src")
+            .withProperties(
+                PropertyFactory.circleColor(
+                    riskColorExpression(riskKey)
+                ),
+                PropertyFactory.circleRadius(radiusPx),
+                PropertyFactory.circleBlur(1.0f),
+                PropertyFactory.circleOpacity(0.55f)
+            )
+
+        // Letakkan heatmap di bawah label jalan
+        val firstSymbol = style.layers
+            .firstOrNull { it is SymbolLayer }
+            ?.id
+
+        if (firstSymbol != null) {
+            style.addLayerBelow(riskLayer, firstSymbol)
+        } else {
+            style.addLayer(riskLayer)
+        }
+    }
+
+    private fun riskColorExpression(key: String): Expression =
+        Expression.step(
+            Expression.toNumber(Expression.get(key)),
+            Expression.color(Color.parseColor("#2E9E6B")), // Aman: < 0.4
+            Expression.stop(
+                0.4,
+                Expression.color(Color.parseColor("#F5A623")) // Waspada: >= 0.4
+            ),
+            Expression.stop(
+                0.7,
+                Expression.color(Color.parseColor("#E04B4B")) // Rawan: >= 0.7
+            )
+        )
+
+    private fun loadRiskZones(style: Style) {
+        lifecycleScope.launch {
+            try {
+                val geoJson = riskZonesService.fetchRiskZones()
+
+                style.getSourceAs<GeoJsonSource>("risk-src")
+                    ?.setGeoJson(geoJson)
+
+                android.util.Log.d(
+                    "JAGADIA_ML",
+                    "Heatmap berhasil dimuat dari backend"
+                )
+
+            } catch (e: Exception) {
+                android.util.Log.e(
+                    "JAGADIA_ML",
+                    "Gagal mengambil heatmap dari backend",
+                    e
+                )
+
+                try {
+                    val geoJson = assets
+                        .open("risk_zones.json")
+                        .bufferedReader()
+                        .use { it.readText() }
+
+                    style.getSourceAs<GeoJsonSource>("risk-src")
+                        ?.setGeoJson(geoJson)
+
+                    android.util.Log.d(
+                        "JAGADIA_ML",
+                        "Heatmap berhasil dimuat dari assets"
+                    )
+
+                } catch (fallbackError: Exception) {
+                    android.util.Log.e(
+                        "JAGADIA_ML",
+                        "Gagal memuat heatmap lokal",
+                        fallbackError
+                    )
+                }
+            }
+        }
     }
 
     private fun lineFeature(r: RouteOption): Feature =
